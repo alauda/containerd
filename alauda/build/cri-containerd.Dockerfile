@@ -76,6 +76,6 @@ RUN set -eu; \
       tar -czf "/data/containerd-linux-${arch}-${CONTAINERD_VERSION}.tar.gz" -C "/out/${arch}" .; \
     done
 
-FROM ${REGISTRY}/base-images/alpine:3.23.3-alauda-202611130220 AS cri-containerd
+FROM ${REGISTRY}/base-images/alpine:3.23.3-alauda-202612020220 AS cri-containerd
 
 COPY --from=package /data /data
