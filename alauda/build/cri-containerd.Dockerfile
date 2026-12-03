@@ -78,9 +78,14 @@ RUN set -eu; \
       arm64) apk_arch=aarch64 ;; \
       *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    apk add --root /rootfs --initdb --arch "${apk_arch}" \
-      --keys-dir /etc/apk/keys --repository "${WOLFI_REPOSITORY}" \
-      --no-cache --no-scripts busybox-static; \
+    for attempt in 1 2 3; do \
+      rm -rf /rootfs; \
+      if apk add --root /rootfs --initdb --arch "${apk_arch}" \
+        --keys-dir /etc/apk/keys --repository "${WOLFI_REPOSITORY}" \
+        --no-cache --no-scripts busybox-static; then break; fi; \
+      [ "${attempt}" -lt 3 ] || { echo "failed to install the runtime rootfs" >&2; exit 1; }; \
+      sleep "$((attempt * 5))"; \
+    done; \
     while read -r applet; do \
       [ -e "/rootfs/${applet}" ] || [ -L "/rootfs/${applet}" ] || ln -s /usr/bin/busybox "/rootfs/${applet}"; \
     done < /rootfs/etc/busybox-paths.d/busybox-static; \
