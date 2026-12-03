@@ -18,7 +18,8 @@
 #   cri-containerd  full package (default, last stage)
 
 ARG REGISTRY=registry.alauda.io
-ARG WOLFI_BASE_IMAGE=cgr.dev/chainguard/wolfi-base:latest
+# Published by acp/engineering/extbuild-images.
+ARG BUSYBOX_IMAGE=${REGISTRY}/acp/busybox:1.38.0-acp.1
 ARG CONTAINERD_VERSION
 
 FROM --platform=linux/amd64 ${REGISTRY}/acp/containerd:v${CONTAINERD_VERSION} AS containerd-amd64
@@ -63,34 +64,25 @@ RUN set -eu; \
     done; \
     rm -rf /tmp/dl
 
-# busybox-static needs neither glibc nor openssl and has no network applets. The
-# APK database stays in the image so that scanners can identify the package.
-# Package scripts cannot run for a foreign architecture, so the applet links that
-# the busybox trigger would create are made here.
-FROM --platform=$BUILDPLATFORM ${WOLFI_BASE_IMAGE} AS rootfs
+# acp/busybox is Wolfi's busybox-static on alauda-baselayout, whose account files
+# pass the host-baseline audit. busybox-static needs neither glibc nor openssl and
+# has no network applets, and the APK database lets scanners identify packages.
+# apko adds /dev character devices, which image-loader rejects, so the rootfs is
+# copied without /dev, /proc and /sys.
+FROM ${BUSYBOX_IMAGE} AS busybox
 
-ARG TARGETARCH
-ARG WOLFI_REPOSITORY=https://packages.wolfi.dev/os
+FROM --platform=$BUILDPLATFORM ${REGISTRY}/base-images/alpine:3 AS rootfs
 
-RUN set -eu; \
-    case "${TARGETARCH}" in \
-      amd64) apk_arch=x86_64 ;; \
-      arm64) apk_arch=aarch64 ;; \
-      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    for attempt in 1 2 3; do \
-      rm -rf /rootfs; \
-      if apk add --root /rootfs --initdb --arch "${apk_arch}" \
-        --keys-dir /etc/apk/keys --repository "${WOLFI_REPOSITORY}" \
-        --no-cache --no-scripts busybox-static; then break; fi; \
-      [ "${attempt}" -lt 3 ] || { echo "failed to install the runtime rootfs" >&2; exit 1; }; \
-      sleep "$((attempt * 5))"; \
+RUN --mount=type=bind,from=busybox,target=/busybox \
+    set -eu; \
+    mkdir /rootfs; \
+    for entry in /busybox/*; do \
+      case "${entry##*/}" in \
+        dev|proc|sys) ;; \
+        *) cp -a "${entry}" /rootfs/ ;; \
+      esac; \
     done; \
-    while read -r applet; do \
-      [ -e "/rootfs/${applet}" ] || [ -L "/rootfs/${applet}" ] || ln -s /usr/bin/busybox "/rootfs/${applet}"; \
-    done < /rootfs/etc/busybox-paths.d/busybox-static; \
     test -L /rootfs/usr/bin/sh; \
-    rm -rf /rootfs/dev /rootfs/proc /rootfs/sys /rootfs/var/cache/apk; \
     unsupported="$(find /rootfs \( -type b -o -type c -o -type p -o -type s \) -o -type f -links +1)"; \
     [ -z "${unsupported}" ] || { echo "unsupported entries: ${unsupported}" >&2; exit 1; }
 

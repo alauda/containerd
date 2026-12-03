@@ -118,6 +118,18 @@ packages_are_static() {
 	run_in "$image" "$arch" sh -c 'set -e; db=/usr/lib/apk/db/installed; test -s $db || db=/lib/apk/db/installed; grep "^P:" $db; grep -qx "P:busybox-static" $db; ! grep -E "^P:(glibc|ld-linux|libcrypto|libssl|openssl|libcrypt1)" $db; grep -qx "ID=wolfi" /etc/os-release'
 }
 
+# The host-baseline audit: every account but root has a unique, non-zero UID
+# and GID and a nologin shell, and the alpine shutdown accounts are absent.
+accounts_audited() {
+	local image=$1 arch=$2
+	run_in "$image" "$arch" cat /etc/passwd >"$WORK/passwd-$arch" || return 1
+	cat "$WORK/passwd-$arch"
+	if grep -E '^(halt|shutdown|sync|operator):' "$WORK/passwd-$arch"; then return 1; fi
+	awk -F: '$1 != "root" && ($3 == 0 || $4 == 0 || ($7 != "/sbin/nologin" && $7 != "/sbin/false" && $7 != "/bin/false")) { print "bad: " $0; bad = 1 } END { exit bad }' \
+		"$WORK/passwd-$arch" || return 1
+	[ -z "$(cut -d: -f3 "$WORK/passwd-$arch" | sort | uniq -d)" ]
+}
+
 mkdir -p "$WORK/oci"
 tar -xf "$ARCHIVE" -C "$WORK/oci" || exit 1
 
@@ -155,6 +167,7 @@ for arch in amd64 arm64; do
 	check "$arch tarballs" tarballs_verify "$image" "$arch"
 	check "$arch no-network-clients" no_network_clients "$image" "$arch"
 	check "$arch packages" packages_are_static "$image" "$arch"
+	check "$arch accounts" accounts_audited "$image" "$arch"
 done
 
 exit "$FAILED"
