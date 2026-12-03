@@ -8,11 +8,17 @@
 # installers verify the binaries against sha512.txt, so its name and the flat
 # "./<file>" layout are part of the delivery contract.
 #
+# Consumers also run "sh", "mkdir" and "cp" inside the image, and unpack its
+# layers with a reader that accepts only gzip layers of files, directories and
+# symlinks. alauda/test/cri-containerd-image.sh checks this contract.
+#
 # Targets:
-#   tools           download and verify runc, nerdctl and crictl only
+#   check           runc, nerdctl, crictl and the runtime rootfs, without the
+#                   containerd images that exist only for a release
 #   cri-containerd  full package (default, last stage)
 
 ARG REGISTRY=registry.alauda.io
+ARG WOLFI_BASE_IMAGE=cgr.dev/chainguard/wolfi-base:latest
 ARG CONTAINERD_VERSION
 
 FROM --platform=linux/amd64 ${REGISTRY}/acp/containerd:v${CONTAINERD_VERSION} AS containerd-amd64
@@ -57,6 +63,37 @@ RUN set -eu; \
     done; \
     rm -rf /tmp/dl
 
+# busybox-static needs neither glibc nor openssl and has no network applets. The
+# APK database stays in the image so that scanners can identify the package.
+# Package scripts cannot run for a foreign architecture, so the applet links that
+# the busybox trigger would create are made here.
+FROM --platform=$BUILDPLATFORM ${WOLFI_BASE_IMAGE} AS rootfs
+
+ARG TARGETARCH
+ARG WOLFI_REPOSITORY=https://packages.wolfi.dev/os
+
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) apk_arch=x86_64 ;; \
+      arm64) apk_arch=aarch64 ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    apk add --root /rootfs --initdb --arch "${apk_arch}" \
+      --keys-dir /etc/apk/keys --repository "${WOLFI_REPOSITORY}" \
+      --no-cache --no-scripts busybox-static; \
+    while read -r applet; do \
+      [ -e "/rootfs/${applet}" ] || [ -L "/rootfs/${applet}" ] || ln -s /usr/bin/busybox "/rootfs/${applet}"; \
+    done < /rootfs/etc/busybox-paths.d/busybox-static; \
+    test -L /rootfs/usr/bin/sh; \
+    rm -rf /rootfs/dev /rootfs/proc /rootfs/sys /rootfs/var/cache/apk; \
+    unsupported="$(find /rootfs \( -type b -o -type c -o -type p -o -type s \) -o -type f -links +1)"; \
+    [ -z "${unsupported}" ] || { echo "unsupported entries: ${unsupported}" >&2; exit 1; }
+
+FROM scratch AS check
+
+COPY --from=tools /out /tools
+COPY --from=rootfs /rootfs /rootfs
+
 FROM tools AS package
 
 ARG CONTAINERD_VERSION
@@ -76,6 +113,9 @@ RUN set -eu; \
       tar -czf "/data/containerd-linux-${arch}-${CONTAINERD_VERSION}.tar.gz" -C "/out/${arch}" .; \
     done
 
-FROM ${REGISTRY}/base-images/alpine:3.23.3-alauda-202612020220 AS cri-containerd
+FROM scratch AS cri-containerd
 
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+COPY --from=rootfs /rootfs/ /
 COPY --from=package /data /data

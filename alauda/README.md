@@ -76,7 +76,7 @@ git push origin v2.3.7-acp.1
 
 | Event | Result |
 | --- | --- |
-| Merge request to `alauda/release-*` | Build only: containerd for amd64, plus download and checksum verification of runc, nerdctl and crictl |
+| Merge request to `alauda/release-*` | Build only: containerd for amd64, download and checksum verification of runc, nerdctl and crictl, and the runtime rootfs of `acp/cri-containerd` |
 | Push to `alauda/release-*` | Same as a merge request |
 | Push of a release tag | Build containerd for amd64 and arm64, push both images, publish the downstream manifest |
 
@@ -109,6 +109,23 @@ artifact, are set in `alauda/build/cri-containerd.Dockerfile`. To update a
 tool, change its version and both architecture checksums, taken from the
 upstream release assets.
 
+## Runtime base
+
+`acp/cri-containerd` is `scratch` plus Wolfi's `busybox-static`, resolved from
+the Wolfi repository at build time. A release therefore picks up the current
+busybox; a busybox CVE is fixed by releasing the next `<N>`. The image must keep
+`sh`, `mkdir` and `cp`, run as root, and contain only gzip layers of files,
+directories and symlinks. Check a build with:
+
+```sh
+docker buildx build -f alauda/build/cri-containerd.Dockerfile \
+  --build-arg REGISTRY=registry.alauda.io \
+  --build-arg CONTAINERD_VERSION=2.3.7-4 \
+  --platform linux/amd64,linux/arm64 --provenance=false \
+  -o type=oci,dest=_output/cri-containerd.tar alauda/build
+alauda/test/cri-containerd-image.sh _output/cri-containerd.tar 2.3.7-4 _output/result
+```
+
 ## Building locally
 
 Build context is the repository root:
@@ -127,5 +144,6 @@ docker buildx build -f alauda/build/containerd.Dockerfile \
 .tekton/acp-containerd.yaml            pipeline
 alauda/build/containerd.Dockerfile     static containerd build
 alauda/build/cri-containerd.Dockerfile cri-containerd tarball packaging
+alauda/test/cri-containerd-image.sh    cri-containerd image contract test
 alauda/README.md                       this document
 ```
