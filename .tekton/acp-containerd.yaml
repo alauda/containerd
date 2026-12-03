@@ -124,7 +124,7 @@ spec:
           type: array
           description: Both architectures for a release; amd64 only otherwise.
         - name: cri-target
-          description: cri-containerd.Dockerfile target; "tools" skips packaging
+          description: cri-containerd.Dockerfile target; "check" skips packaging
             when acp/containerd was not pushed.
         steps:
         - name: compute
@@ -175,7 +175,7 @@ spec:
               ref_name="${GIT_REVISION#refs/heads/}"
               skip_push=true
               platforms='["linux/amd64"]'
-              cri_target=tools
+              cri_target=check
             fi
 
             printf '%s' "${release}" > "$(results.release.path)"
