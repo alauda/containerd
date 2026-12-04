@@ -111,12 +111,13 @@ upstream release assets.
 
 ## Runtime base
 
-`acp/cri-containerd` is `scratch` plus the rootfs of `acp/busybox`, which
+`acp/cri-containerd` is `scratch` plus the rootfs of `acp/base-images/busybox`,
+which
 `acp/engineering/extbuild-images` publishes as Wolfi's `busybox-static` on
 `alauda-baselayout`. `alauda-baselayout` drops the `halt`, `shutdown`, `sync`
 and `operator` accounts that the host-baseline audit flags. The
 `BUSYBOX_IMAGE` tag is pinned in `alauda/build/cri-containerd.Dockerfile`; a
-busybox CVE is fixed by publishing a new `acp/busybox` tag, updating the pin
+busybox CVE is fixed by publishing a new `acp/base-images/busybox` tag, updating the pin
 and releasing the next `<N>`. The image must keep `sh`, `mkdir` and `cp`, run
 as root, pass the account audit, and contain only gzip layers of files,
 directories and symlinks. Check a build with:
