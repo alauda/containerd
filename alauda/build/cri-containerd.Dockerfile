@@ -19,7 +19,7 @@
 
 ARG REGISTRY=registry.alauda.io
 # Published by acp/engineering/extbuild-images.
-ARG BUSYBOX_IMAGE=${REGISTRY}/acp/busybox:1.38.0-acp.1
+ARG BUSYBOX_IMAGE=${REGISTRY}/acp/base-images/busybox:1.38.0-acp.2
 ARG CONTAINERD_VERSION
 
 FROM --platform=linux/amd64 ${REGISTRY}/acp/containerd:v${CONTAINERD_VERSION} AS containerd-amd64
@@ -64,11 +64,11 @@ RUN set -eu; \
     done; \
     rm -rf /tmp/dl
 
-# acp/busybox is Wolfi's busybox-static on alauda-baselayout, whose account files
-# pass the host-baseline audit. busybox-static needs neither glibc nor openssl and
-# has no network applets, and the APK database lets scanners identify packages.
-# apko adds /dev character devices, which image-loader rejects, so the rootfs is
-# copied without /dev, /proc and /sys.
+# acp/base-images/busybox is Wolfi's busybox-static on alauda-baselayout, whose
+# account files pass the host-baseline audit. busybox-static needs neither glibc
+# nor openssl and has no network applets, and the APK database lets scanners
+# identify packages. apko adds /dev character devices, which image-loader
+# rejects, so the rootfs is copied without /dev, /proc and /sys.
 FROM ${BUSYBOX_IMAGE} AS busybox
 
 FROM --platform=$BUILDPLATFORM ${REGISTRY}/base-images/alpine:3 AS rootfs
